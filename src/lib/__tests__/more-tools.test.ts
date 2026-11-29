@@ -19,6 +19,8 @@ const rec = () => { const rows: Array<{ detail: Record<string, unknown> }> = [];
 const sleep = async () => {};
 const fresh = () => { resetLimits(); forgetRecentDrafts(); return rec(); };
 const fu = { title: "Call back about the quote", intervalType: "weekly", interval: 1, count: 4, startDate: "2026-11-20", dueAfterHours: 24 };
+// createFollowUp checks the start date against the real clock, so the live-path tests use a date that is always tomorrow (a fixed date went stale on 20 Nov 2026).
+const fuLive = { ...fu, startDate: new Date(Date.now() + 86_400_000).toISOString().slice(0, 10) };
 const contact = { id: "c1abc", name: "Dana Reed", email: "dana@example.com", phone: "+15551230000" };
 const draft = { name: "Roof quote", itemName: "Roof repair", amount: "1200.50", qty: 2, currency: "usd" };
 
@@ -62,17 +64,17 @@ test("draft rules and bodies: contact needs name, email and phone; nothing is se
 
 test("follow-up write: off sends nothing; live posts the recurring task and audits ids and field names only", async () => {
   const off = stub(), a1 = fresh();
-  const r = await createFollowUp({ ...base, contactId: "c1abc", followUp: fu as never }, { fetchImpl: off.fetchImpl, sleep, env: {}, audit: a1.audit });
+  const r = await createFollowUp({ ...base, contactId: "c1abc", followUp: fuLive as never }, { fetchImpl: off.fetchImpl, sleep, env: {}, audit: a1.audit });
   assert.equal(r.outcome, "dry_run"); assert.deepEqual(off.seen, []);
   const on = stub(201, { recurringTask: { id: "rt123" } }), a2 = fresh();
-  const r2 = await createFollowUp({ ...base, contactId: "c1abc", followUp: fu as never }, { fetchImpl: on.fetchImpl, sleep, env: LIVE, audit: a2.audit });
+  const r2 = await createFollowUp({ ...base, contactId: "c1abc", followUp: fuLive as never }, { fetchImpl: on.fetchImpl, sleep, env: LIVE, audit: a2.audit });
   assert.deepEqual(r2, { outcome: "done", id: "rt123" });
   assert.equal(on.seen[0].method, "POST"); assert.match(on.seen[0].url, /\/locations\/xtest-loc\/recurring-tasks$/);
   assert.ok(!JSON.stringify(a2.rows).includes("Call back about"), "no title in the audit line");
   const denied = stub(403), a3 = fresh();
-  assert.equal((await createFollowUp({ ...base, contactId: "c1abc", followUp: fu as never }, { fetchImpl: denied.fetchImpl, sleep, env: LIVE, audit: a3.audit })).outcome, "needs_permission");
+  assert.equal((await createFollowUp({ ...base, contactId: "c1abc", followUp: fuLive as never }, { fetchImpl: denied.fetchImpl, sleep, env: LIVE, audit: a3.audit })).outcome, "needs_permission");
   const notOpted = stub(), a4 = fresh();
-  assert.equal((await createFollowUp({ ...base, optedIn: false, contactId: "c1abc", followUp: fu as never }, { fetchImpl: notOpted.fetchImpl, sleep, env: LIVE, audit: a4.audit })).outcome, "dry_run");
+  assert.equal((await createFollowUp({ ...base, optedIn: false, contactId: "c1abc", followUp: fuLive as never }, { fetchImpl: notOpted.fetchImpl, sleep, env: LIVE, audit: a4.audit })).outcome, "dry_run");
   assert.deepEqual(notOpted.seen, []);
 });
 
